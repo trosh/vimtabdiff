@@ -10,6 +10,7 @@ import itertools
 import tempfile
 import subprocess
 import shlex
+import stat
 from pathlib import Path
 from typing import TypeVar
 from collections.abc import Iterator, Callable
@@ -34,6 +35,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--skipmissing", help="skip non-existent files", action="store_true"
+    )
+    parser.add_argument(
+        "--swap", help="swap directory contents before editing", action="store_true"
     )
     return parser.parse_args()
 
@@ -79,6 +83,24 @@ def get_file_pairs(
 
 def main() -> None:
     args = parse_args()
+    if args.swap:
+        with tempfile.TemporaryDirectory() as tmpdirname:
+            tmpdir = Path(tmpdirname)
+            for child in args.pathA.iterdir():
+                relchild = child.relative_to(args.pathA)
+                child.rename(tmpdir / relchild)
+            for child in args.pathB.iterdir():
+                relchild = child.relative_to(args.pathB)
+                child.rename(args.pathA / relchild)
+            for child in tmpdir.iterdir():
+                relchild = child.relative_to(tmpdir)
+                child.rename(args.pathB / relchild)
+        for root, dirs, files in args.pathA.walk():
+            for name in files:
+                (root / name).chmod((root / name).stat().st_mode & ~stat.S_IWUSR)
+        for root, dirs, files in args.pathB.walk():
+            for name in files:
+                (root / name).chmod((root / name).stat().st_mode | stat.S_IWUSR)
     vimCmdFile = tempfile.NamedTemporaryFile(mode='w', delete=False)
     with vimCmdFile:
         cmds = f"""
